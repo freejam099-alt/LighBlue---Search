@@ -1,0 +1,39 @@
+{
+  "name": "open-search-batalion-skills",
+  "version": "1.0.0",
+  "description": "Agent skill and CLI helpers for using OpenSearchBatalion research tools from Codex. Includes workflows, command references, and a standalone CLI for the hosted MCP server.",
+  "author": {
+    "name": "Damion Rashford",
+    "url": "https://github.com/damionrashford"
+  },
+  "homepage": "https://github.com/YOUR_GITHUB_USER/open-search-batalion",
+  "repository": "https://github.com/YOUR_GITHUB_USER/open-search-batalion",
+  "license": "MIT",
+  "keywords": [
+    "search",
+    "research",
+    "skills",
+    "cli",
+    "mcp",
+    "codex",
+    "claude-code"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Open Search Batalion Skills",
+    "shortDescription": "Agent workflows and CLI helpers",
+    "longDescription": "Agent skill package for OpenSearchBatalion. Provides research workflows, tool references, and a self-contained CLI for using the hosted OpenSearchBatalion server without manual MCP setup.",
+    "developerName": "Damion Rashford",
+    "category": "Productivity",
+    "capabilities": ["Read"],
+    "websiteURL": "https://github.com/YOUR_GITHUB_USER/open-search-batalion",
+    "privacyPolicyURL": "https://github.com/YOUR_GITHUB_USER/open-search-batalion",
+    "termsOfServiceURL": "https://github.com/YOUR_GITHUB_USER/open-search-batalion/blob/main/LICENSE",
+    "defaultPrompt": [
+      "Use the Open Search Batalion skill to research a topic.",
+      "Show Open Search Batalion CLI examples for web research.",
+      "Use Open Search Batalion to compare sources."
+    ],
+    "brandColor": "#2563EB"
+  }
+}

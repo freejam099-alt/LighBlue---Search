@@ -1,0 +1,19 @@
+{
+  "$schema": "http://gofastmcp.com/public/schemas/fastmcp.json/v1.json",
+  "source": {
+    "path": "server.py",
+    "entrypoint": "app"
+  },
+  "environment": {
+    "type": "uv",
+    "python": ">=3.10",
+    "project": "."
+  },
+  "deployment": {
+    "transport": "http",
+    "host": "0.0.0.0",
+    "port": 3000,
+    "path": "/batalion/mcp/",
+    "log_level": "INFO"
+  }
+}

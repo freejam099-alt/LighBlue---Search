@@ -1,0 +1,32 @@
+{
+  "name": "open-search-batalion-marketplace",
+  "interface": {
+    "displayName": "Open Search Batalion"
+  },
+  "plugins": [
+    {
+      "name": "open-search-batalion",
+      "source": {
+        "source": "local",
+        "path": "./plugins/open-search-batalion"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    },
+    {
+      "name": "open-search-batalion-skills",
+      "source": {
+        "source": "local",
+        "path": "./plugins/open-search-batalion-skills"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

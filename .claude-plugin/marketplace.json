@@ -1,0 +1,24 @@
+{
+  "name": "opensearchbatalion",
+  "description": "Multi-engine research tools for Claude Code — web, social, news, academic, GitHub, and document processing. No API keys.",
+  "owner": {
+    "name": "Damion Rashford",
+    "url": "https://github.com/damionrashford"
+  },
+  "plugins": [
+    {
+      "name": "open-search-batalion",
+      "description": "9 research tools: 5-engine web search, 9 social platforms, 5 news sources, 5 academic databases, GitHub, website mapping, document analysis, and research topic synthesis. No API keys required.",
+      "source": "./plugins/open-search-batalion",
+      "category": "search",
+      "tags": ["research", "mcp", "no-auth"]
+    },
+    {
+      "name": "open-search-batalion-skills",
+      "description": "Agent skill and CLI helpers for OpenSearchBatalion research workflows. Install separately from the MCP server plugin.",
+      "source": "./plugins/open-search-batalion-skills",
+      "category": "search",
+      "tags": ["research", "skills", "cli"]
+    }
+  ]
+}

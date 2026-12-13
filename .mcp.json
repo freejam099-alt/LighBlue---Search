@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "OpenSearchBatalion": {
+      "url": "http://localhost:8000/batalion/mcp"
+    }
+  }
+}
