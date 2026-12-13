@@ -19,6 +19,7 @@ import time
 from urllib.parse import unquote, urlparse
 
 import httpx
+from html import unescape as html_unescape
 from typing import Dict, List, Optional, Tuple
 
 from open_search_batalion.utils.lang import get_ctx
@@ -29,7 +30,12 @@ from ...core.multi_engines import SERP_TIMEOUT, MultiSearchResult, SerpEngine
 
 _TBS = {"day": "qdr:d", "week": "qdr:w", "month": "qdr:m", "year": "qdr:y"}
 _DATE = {"day": "d1", "week": "w1", "month": "m1", "year": "y1"}
-_MOBILE_UA = "Opera/9.80 (Android; Opera Mini/36.2.2254/119.132; U; id) Presto/2.12.423 Version/12.16"
+_MOBILE_UAS = (
+    "Opera/9.80 (Android; Opera Mini/36.2.2254/119.132; U; id) Presto/2.12.423 Version/12.16",
+    "Opera/9.80 (Android; Opera Mini/12.0.1987/37.7327; U; en) Presto/2.12.423 Version/12.16",
+    "Opera/9.80 (Android; Opera Mini/8.0.1807/36.1609; U; en) Presto/2.12.423 Version/12.16",
+)
+_MOBILE_UA = _MOBILE_UAS[0]
 _RESOLVED: Dict[str, Tuple[float, str]] = {}
 _COOKIE = "CONSENT=YES+cb.20240101-00-p0.en+FX+000; SOCS=CAESEwgDEgk0ODE3Nzk3MjQaAmVuIAEaBgiA_LyaBg"
 
@@ -130,24 +136,36 @@ class GoogleSearchEngine(SerpEngine):
         return res[:n], why or "0 hasil"
 
     # ---------------------------------------------------------------- mobile HTML (no key)
-    async def _resolve(self, client: httpx.AsyncClient, path: str) -> str:
+    async def _resolve(self, client: httpx.AsyncClient, path: str, sem: asyncio.Semaphore) -> str:
+        """Follow Google's /url?... redirect once to learn the real target.
+
+        Uses ONE shared keep-alive client (a burst of brand-new connections makes some resolvers fail DNS),
+        a small concurrency cap, and retries on Google's random 403/429.
+        """
         hit = _RESOLVED.get(path)
         if hit and time.time() - hit[0] < 3600:
             return hit[1]
-        try:
-            r = await client.get("https://www.google.com" + path, follow_redirects=False)
-            loc = r.headers.get("location", "")
-            if not loc and r.status_code == 200:
-                import re as _re
-                m = _re.search(r'HREF="(https?://[^"]+)"', r.text, _re.I)
-                loc = m.group(1) if m else ""
-            if loc.startswith("http"):
-                _RESOLVED[path] = (time.time(), loc)
-                if len(_RESOLVED) > 2000:
-                    _RESOLVED.clear()
-                return loc
-        except Exception:
-            pass
+        import re as _re
+
+        async with sem:
+            for attempt in range(8):
+                try:
+                    r = await client.get("https://www.google.com" + path, follow_redirects=False, headers={"User-Agent": _MOBILE_UAS[attempt % len(_MOBILE_UAS)]})
+                    loc = r.headers.get("location", "")
+                    if not loc and r.status_code == 200:
+                        m = _re.search(r'HREF="(https?://[^"]+)"', r.text, _re.I)
+                        loc = html_unescape(m.group(1)) if m else ""
+                    if loc.startswith("http"):
+                        _RESOLVED[path] = (time.time(), loc)
+                        if len(_RESOLVED) > 2000:
+                            _RESOLVED.clear()
+                        return loc
+                    if r.status_code == 404:
+                        return ""
+                except Exception:
+                    pass
+                # 403/429, or a 200 JS-interstitial instead of the redirect: Google answers this randomly -> retry
+                await asyncio.sleep(0.1 * (attempt + 1))
         return ""
 
     async def _mobile(self, query: str, n: int) -> Tuple[List[MultiSearchResult], str]:
@@ -164,12 +182,28 @@ class GoogleSearchEngine(SerpEngine):
                         params["lr"] = f"lang_{loc.lang}"
                     if ctx.time_range in _TBS:
                         params["tbs"] = _TBS[ctx.time_range]
-                    r = await c.get(self.search_url, params=params, follow_redirects=True)
-                    if r.status_code != 200:
-                        return [], f"HTTP {r.status_code}"
-                    block = detect_block(r.text, str(r.url))
-                    items = extract_google_mobile(r.text, 20)
-                    return items, (None if items else (block or "0 kartu terbaca"))
+                    last = "0 kartu terbaca"
+                    # Google randomly answers 403/429 to this view (per-connection), so retry on a fresh connection.
+                    for attempt in range(5):
+                        try:
+                            r = await c.get(self.search_url, params=params, follow_redirects=True, headers={"User-Agent": _MOBILE_UAS[attempt % len(_MOBILE_UAS)]})
+                        except Exception as e:
+                            last = type(e).__name__
+                            continue
+                        if r.status_code in (403, 429, 503):
+                            last = f"HTTP {r.status_code}"
+                            await asyncio.sleep(0.15 * (attempt + 1))
+                            continue
+                        if r.status_code != 200:
+                            return [], f"HTTP {r.status_code}"
+                        items = extract_google_mobile(r.text, 20)
+                        if items:
+                            return items, None
+                        block = detect_block(r.text, str(r.url))
+                        if block and "captcha" in block:
+                            return [], block
+                        last = block or "0 kartu terbaca"
+                    return [], last
 
                 starts = [10 * i for i in range(min(3, math.ceil(n / 10)))]
                 outs = await asyncio.gather(*[page(s) for s in starts], return_exceptions=True)
@@ -184,16 +218,24 @@ class GoogleSearchEngine(SerpEngine):
                     raw.extend(items)
                 # resolve opaque redirect tokens concurrently
                 need = [r for r in raw if r["needs_resolve"]]
-                urls = await asyncio.gather(*[self._resolve(c, r["url"]) for r in need]) if need else []
+                sem = asyncio.Semaphore(6)
+                # separate, cookie-less client: with the consent cookie Google answers most redirects with an interstitial
+                async with httpx.AsyncClient(headers={"User-Agent": _MOBILE_UAS[0]}, timeout=SERP_TIMEOUT) as rc:
+                    urls = await asyncio.gather(*[self._resolve(rc, r["url"], sem) for r in need]) if need else []
                 for r, u in zip(need, urls):
-                    r["url"] = u
+                    # Google rate-limits redirect look-ups (a handful per window per IP). When one is refused we
+                    # KEEP the result with Google's own redirect link, which still lands on the real page when opened.
+                    r["url"] = u or ("https://www.google.com" + r["url"])
         except Exception as e:
             return [], f"{type(e).__name__}"
         res: List[MultiSearchResult] = []
         seen = set()
         for r in raw:
             u = r["url"]
-            if not u.startswith("http") or u in seen or "google." in urlparse(u).netloc.lower():
+            host = urlparse(u).netloc.lower()
+            if not u.startswith("http") or u in seen:
+                continue
+            if "google." in host and not u.startswith("https://www.google.com/url?"):
                 continue
             seen.add(u)
             res.append(self._mk(r["title"], u, r["snippet"], len(res) + 1))
