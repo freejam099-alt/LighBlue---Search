@@ -83,3 +83,59 @@ def extract_heading_results(page, limit: int = 30) -> List[Dict[str, str]]:
         if len(out) >= limit:
             break
     return out
+
+
+# --------------------------------------------------------------------------
+# Google "mobile / Opera Mini" HTML: server-rendered (no JavaScript needed).
+# Organic cards look like:
+#   <a href="/url?...&q=<real url OR opaque token>"><h3>Title</h3><div>breadcrumb</div></a>
+#   <div>snippet text</div>
+# Opaque tokens (q=CAES...) must be resolved with one extra redirect request.
+# --------------------------------------------------------------------------
+from html import unescape as _unescape
+from urllib.parse import parse_qs as _parse_qs, unquote as _unquote, urlparse as _urlparse
+
+
+def extract_google_mobile(html: str, limit: int = 30) -> List[Dict[str, str]]:
+    """Return [{title, url (may be a /url redirect path if opaque), snippet, needs_resolve}]."""
+    try:
+        from lxml import html as lh
+
+        root = lh.fromstring(html)
+    except Exception:
+        return []
+    out: List[Dict[str, str]] = []
+    seen = set()
+    for a in root.xpath("//a[starts-with(@href,'/url?')][.//h3]"):
+        href = _unescape(a.get("href", ""))
+        title = _clean(" ".join(a.xpath(".//h3//text()")))
+        if not title:
+            continue
+        q = _parse_qs(_urlparse(href).query).get("q", [""])[0]
+        needs_resolve = False
+        if q.startswith(("http://", "https://")):
+            url = _unquote(q)
+        else:
+            url, needs_resolve = href, True
+        if url in seen:
+            continue
+        # snippet: first sibling block after the <a>'s wrapper that has real prose
+        snippet = ""
+        node = a.getparent()
+        for _ in range(3):
+            if node is None:
+                break
+            sib = node.getnext()
+            if sib is not None:
+                txt = _clean(" ".join(sib.xpath(".//text()")))
+                if len(txt) >= 20 and not _CHROME.match(txt):
+                    snippet = txt[:320]
+                    break
+            node = node.getparent()
+        if needs_resolve is False and not _is_result_url(url):
+            continue
+        seen.add(url)
+        out.append({"title": title, "url": url, "snippet": snippet, "needs_resolve": needs_resolve})
+        if len(out) >= limit:
+            break
+    return out
